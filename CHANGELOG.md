@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Return `CL_CONFIG` before reading files when codec validation encounters a
+  malformed encoding name or a failing binary codec such as `zlib_codec`.
+- Preserve the caller's decimal flags when rejecting extreme exponents in
+  numeric cells and tolerances.
+
 ## 0.1.1 — 2026-11-04
 
 - Isolate decimal comparison arithmetic from the caller's context so restricted
