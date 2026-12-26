@@ -8,6 +8,7 @@ import io
 import os
 import re
 import stat
+import zlib
 from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Context, Decimal, InvalidOperation, localcontext
@@ -46,7 +47,8 @@ def parse_decimal(text: str) -> Decimal:
     if not isinstance(text, str) or len(text) > 256 or not NUMBER.fullmatch(text):
         raise InputError("CL_NUMERIC", "expected a finite ASCII decimal number")
     try:
-        value = Decimal(text)
+        # Even exact string conversion can signal InvalidOperation for huge exponents.
+        value = Decimal(text, context=Context(traps=[InvalidOperation]))
     except InvalidOperation:
         raise InputError("CL_NUMERIC", "expected a finite ASCII decimal number") from None
     if not value.is_finite() or abs(value.as_tuple().exponent) > 1000:
@@ -170,7 +172,7 @@ def compare_files(before: str | Path, after: str | Path, *, keys: Iterable[str],
         raise InputError("CL_CONFIG", "an explicit text encoding is required")
     try:
         decoded_empty = codecs.decode(b"", encoding)
-    except (LookupError, UnicodeError, TypeError):
+    except (LookupError, ValueError, TypeError, zlib.error):
         raise InputError("CL_CONFIG", "encoding must name a supported text codec") from None
     if not isinstance(decoded_empty, str):
         raise InputError("CL_CONFIG", "encoding must name a supported text codec")

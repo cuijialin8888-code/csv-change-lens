@@ -6,6 +6,7 @@ import io
 import json
 import tempfile
 import unittest
+from decimal import InvalidOperation, localcontext
 from importlib.metadata import distribution, version
 from pathlib import Path
 from unittest.mock import patch
@@ -62,9 +63,34 @@ class ApiBoundaryTests(unittest.TestCase):
         self.assertEqual(report["summary"]["numeric_equivalent_cells"], 1)
 
     def test_encoding_is_validated_before_input_reads(self):
-        for encoding in ("SECRET_CODEC", "base64_codec", "hex_codec", "rot_13", "undefined"):
+        for encoding in ("SECRET_CODEC", "base64_codec", "hex_codec", "rot_13", "undefined",
+                         "zlib_codec", "uu_codec", "utf-8\x00SECRET"):
             with self.subTest(encoding=encoding):
                 self.invalid_config(encoding=encoding)
+
+    def test_binary_codec_cli_error_is_structured(self):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            code = main([str(self.before), str(self.after), "--key", "id",
+                         "--encoding", "zlib_codec"])
+        self.assertEqual(code, 2)
+        self.assertEqual(stdout.getvalue(), "")
+        self.assertEqual(json.loads(stderr.getvalue())["code"], "CL_CONFIG")
+        self.assertNotIn("zlib_codec", stderr.getvalue())
+
+    def test_out_of_range_exponents_preserve_caller_decimal_flags(self):
+        extreme = "1e" + "9" * 60
+        self.before.write_text(f"id,x\nSECRET_KEY,{extreme}\n", encoding="utf-8")
+        for trap in (True, False):
+            for tolerance in ("0", extreme):
+                with self.subTest(trap=trap, tolerance=tolerance), localcontext() as caller:
+                    caller.clear_flags()
+                    caller.traps[InvalidOperation] = trap
+                    with self.assertRaises(InputError) as caught:
+                        self.compare(numeric=("x",), abs_tol=tolerance)
+                    self.assertEqual(caught.exception.code, "CL_NUMERIC")
+                    self.assertFalse(caller.flags[InvalidOperation])
+                    self.assertNotIn(extreme, str(caught.exception))
 
     def test_invalid_path_types_use_sanitized_read_errors(self):
         for path in (None, 123, b"SECRET_PATH"):
